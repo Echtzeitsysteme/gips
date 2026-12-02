@@ -389,7 +389,7 @@ class GipslPlantUMLProvider implements UMLTemplateProvider {
 				«ENDIF»
 				
 				«FOR node : editorNodes»
-					«IF !isNullOrEmpty(node.name)»
+					«IF node !== null && !isNullOrEmpty(node.name)»
 						class "«node.name»" as «ref».«node.name»
 					«ENDIF»
 				«ENDFOR»

@@ -1,9 +1,8 @@
 package org.emoflon.gips.core;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.emf.ecore.EClass;
 
@@ -21,25 +20,16 @@ public class GlobalTypeAccessIndexer {
 		return instance;
 	}
 
-	private final Map<EClass, TypeAccessIndexer> type2indexer = Collections.synchronizedMap(new LinkedHashMap<>());
+	private final Map<EClass, TypeAccessIndexer> type2indexer = new ConcurrentHashMap<>();
 
 	public void terminate() {
-		type2indexer.values().forEach(indexer -> {
-			indexer.terminate();
-		});
+		type2indexer.values().forEach(TypeAccessIndexer::terminate);
 		type2indexer.clear();
 	}
 
-	public TypeAccessIndexer getIndexer(final EClass type) {
+	public TypeAccessIndexer getOrCreateIndexer(final EClass type, final TypeIndexer typeIndexer) {
 		Objects.requireNonNull(type);
-		return type2indexer.get(type);
+		Objects.requireNonNull(typeIndexer);
+		return type2indexer.computeIfAbsent(type, t -> new TypeAccessIndexer(t, typeIndexer));
 	}
-
-	public synchronized void createIndexer(final EClass type) {
-		Objects.requireNonNull(type);
-		if (!type2indexer.containsKey(type)) {
-			type2indexer.put(type, new TypeAccessIndexer());
-		}
-	}
-
 }

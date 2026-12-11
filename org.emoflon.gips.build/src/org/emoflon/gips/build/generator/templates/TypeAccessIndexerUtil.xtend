@@ -22,16 +22,24 @@ import org.emoflon.gips.intermediate.GipsIntermediate.SetOperation
 class TypeAccessIndexerUtil {
 
 	/**
+	 * One indexable conjunct `element.<path> == <contextSide>`.
+	 */
+	@org.eclipse.xtend.lib.annotations.Data
+	static class IndexableAccess {
+		String path
+		ContextReference contextSide
+	}
+
+	/**
 	 * Walks the leading chain of filter operations (joins are transformed into filters) and returns
-	 * the context side of every conjunctive equality `element.ref == <context expression>` that can be
-	 * answered by the TypeAccessIndexer. Stops at the first non-filter operation, since after e.g. a
-	 * type select or a transformation, `element` is no longer an instance of `type`.
+	 * all conjuncts `element.r1.r2...rn == <context object>` where every `ri` is a single-valued
+	 * EReference. Everything else (e.g., paths ending in attributes) is left to the trailing filter.
 	 *
 	 * @param contextIsEObject true if a plain `context` is a model object (type constraints/functions)
 	 */
-	static def List<ContextReference> findIndexableContextSides(SetOperation operation, EClass type,
+	static def List<IndexableAccess> findIndexableAccesses(SetOperation operation, EClass type,
 		boolean contextIsEObject) {
-		val results = new LinkedList<ContextReference>
+		val results = new LinkedList<IndexableAccess>
 		var current = operation
 		while(current instanceof SetFilter) {
 			val filter = current as SetFilter
@@ -42,9 +50,8 @@ class TypeAccessIndexerUtil {
 	}
 
 	private static def void collect(EObject expr, EClass type, boolean contextIsEObject,
-		List<ContextReference> results) {
+		List<IndexableAccess> results) {
 		if(expr instanceof BooleanBinaryExpression) {
-			// Only conjunctions: each conjunct alone restricts the candidate set
 			if(expr.operator == BooleanBinaryOperator.AND) {
 				collect(expr.lhs, type, contextIsEObject, results)
 				collect(expr.rhs, type, contextIsEObject, results)
@@ -54,31 +61,48 @@ class TypeAccessIndexerUtil {
 				collect(expr.operand, type, contextIsEObject, results)
 		} else if(expr instanceof RelationalExpression) {
 			if(expr.operator == RelationalOperator.EQUAL) {
-				if(isElementNeighborAccess(expr.lhs, type) && isContextObjectAccess(expr.rhs, contextIsEObject))
-					results.add(expr.rhs as ContextReference)
-				else if(isElementNeighborAccess(expr.rhs, type) && isContextObjectAccess(expr.lhs, contextIsEObject))
-					results.add(expr.lhs as ContextReference)
+				val lhsPath = getElementReferencePath(expr.lhs, type)
+				val rhsPath = getElementReferencePath(expr.rhs, type)
+				if(lhsPath !== null && isContextObjectAccess(expr.rhs, contextIsEObject))
+					results.add(new IndexableAccess(lhsPath, expr.rhs as ContextReference))
+				else if(rhsPath !== null && isContextObjectAccess(expr.lhs, contextIsEObject))
+					results.add(new IndexableAccess(rhsPath, expr.lhs as ContextReference))
 			}
 		}
 	}
 
-	/** `element.ref`, where `ref` is a single-valued EReference of `type` (or a super type),
-	 *  i.e., exactly what the TypeAccessIndexer stores as a neighbor. */
-	private static def boolean isElementNeighborAccess(EObject obj, EClass type) {
+	/**
+	 * Returns e.g. "shift.room" for `element.shift.room` if every step is a single-valued EReference
+	 * that is defined for the (static) type at that position. Returns null otherwise.
+	 */
+	private static def String getElementReferencePath(EObject obj, EClass type) {
 		if(!(obj instanceof MemberReference))
-			return false
+			return null
 		val ref = obj as MemberReference
 		if(ref.local || ref.setExpression !== null)
-			return false
-		val member = ref.member
-		if(!(member instanceof AttributeExpression) || member.next !== null)
-			return false
-		val feature = (member as AttributeExpression).feature
-		return feature instanceof EReference && !feature.many && type.EAllReferences.contains(feature)
+			return null
+
+		val names = new LinkedList<String>
+		var EClass currentType = type
+		var member = ref.member
+		while(member !== null) {
+			if(!(member instanceof AttributeExpression))
+				return null
+			val feature = (member as AttributeExpression).feature
+			// attribute or multi-valued step -> leave the whole conjunct to the trailing filter
+			if(!(feature instanceof EReference) || feature.many || !currentType.EAllReferences.contains(feature))
+				return null
+			names.add(feature.name)
+			currentType = (feature as EReference).EReferenceType
+			member = member.next
+		}
+		return if(names.empty) null else names.join(".")
 	}
 
-	/** A local expression evaluating to exactly one EObject:
-	 *  `context`, `context.nodes.x`, `context.ref`, `context.nodes.x.ref`, ... */
+	/**
+	 * A local expression evaluating to exactly one EObject:
+	 * `context`, `context.nodes.x`, `context.ref`, `context.nodes.x.ref`, ...
+	 */
 	private static def boolean isContextObjectAccess(EObject obj, boolean contextIsEObject) {
 		if(!(obj instanceof ContextReference))
 			return false
@@ -86,12 +110,11 @@ class TypeAccessIndexerUtil {
 		if(!ref.local || ref.setExpression !== null)
 			return false
 
-		// plain `context` (note: `ref.class == ContextReference` would never match, the runtime class is *Impl)
 		if(ref.eClass === GipsIntermediatePackage.Literals.CONTEXT_REFERENCE)
 			return contextIsEObject
 
 		if(!(ref instanceof MemberReference))
-			return false // e.g., VariableReference
+			return false
 
 		var member = (ref as MemberReference).member
 		while(member !== null) {

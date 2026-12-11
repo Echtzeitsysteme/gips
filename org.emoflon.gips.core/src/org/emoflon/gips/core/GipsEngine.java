@@ -352,6 +352,7 @@ public abstract class GipsEngine {
 
 			solver.reset();
 			GlobalMappingIndexer.getInstance().terminate();
+			GlobalTypeAccessIndexer.getInstance().terminate();
 
 			observer.singleMeasurement(Observer.STAGE_SOLVE, "TRACE_UPDATE_VALUES",
 					() -> eclipseIntegration.sendSolutionValuesToIDE());
@@ -416,6 +417,7 @@ public abstract class GipsEngine {
 		indexer.terminate();
 		mappers.forEach((name, mapper) -> mapper.terminate());
 		GlobalMappingIndexer.getInstance().terminate();
+		GlobalTypeAccessIndexer.getInstance().terminate();
 	}
 
 	protected abstract void initTypeIndexer();

@@ -443,7 +443,81 @@ abstract class ProblemGeneratorTemplate<CONTEXT extends EObject> extends ClassGe
 
 	def String generateValueAccess(TypeReference expression, boolean requiresReturn) {
 		imports.add(data.classToPackage.getImportsForType(expression.type))
-		return '''indexer.getObjectsOfType("«expression.type.name»").parallelStream().map(type -> («expression.type.name») type)'''
+//		return '''indexer.getObjectsOfType("«expression.type.name»").parallelStream().map(type -> («expression.type.name») type)'''
+		val original = '''indexer.getObjectsOfType("«expression.type.name»").parallelStream().map(type -> («expression.type.name») type)'''
+		
+		// If a return is required, use the original implementation
+		// or if the mapping indexer is disabled
+		if(requiresReturn || PluginPreferences.isMappingIndexerDisabled)
+//		if(PluginPreferences.isMappingIndexerDisabled)
+			return original
+		
+		// Else, try to use the mapping indexer implementation
+		// Determine what to search for with the indexer
+		// If the resulting string keeps empty, there is nothing to index
+//		var searchFor = ""
+
+		// TODO: here should be code that produces the correct String `searchFor` that contains all neighbors,
+		// for which nodes must be found by the type access indexer.
+		
+		// Determine the lookup keys, i.e., the context side of all
+		// `element.ref == context...` equalities of the leading filter/join operations
+		var searchFor = ""
+		val setOperation = expression.setExpression?.setOperation
+		if(setOperation !== null) {
+			val contextIsEObject = this instanceof TypeConstraintTemplate || this instanceof TypeFunctionTemplate
+			val contextSides = TypeAccessIndexerUtil.findIndexableContextSides(setOperation, expression.type,
+				contextIsEObject)
+			// toSet: the same context access used twice is only emitted once
+//			searchFor = contextSides.map[generateValueAccess(it, false)].toSet.join(", ")
+			searchFor = contextSides.map[generateValueAccess(it as ValueExpression, false)].toSet.join(", ")
+		}
+
+		// If nothing can be indexed, use the original implementation
+		if(searchFor.isBlank)
+			return original
+
+		// If there can be at least one node indexed, use the indexer implementation
+		// Mapping indexer
+//		imports.add("java.util.Set")
+//		imports.add("org.emoflon.gips.core.TypeAccessIndexer")
+//		imports.add("org.emoflon.gips.core.GlobalTypeAccessIndexer")
+		imports.add("java.util.Arrays")
+		imports.add("java.util.HashSet")
+		imports.add("java.util.Set")
+		imports.add("org.eclipse.emf.ecore.EClass")
+		imports.add("org.eclipse.emf.ecore.EObject")
+		imports.add("org.emoflon.gips.core.TypeAccessIndexer")
+		imports.add("org.emoflon.gips.core.GlobalTypeAccessIndexer")
+
+//		return '''
+//			// Type access indexer
+//			final EClass type = engine.getTypeExtensions().get("«expression.type.name»").getExtendedClass();
+//			final GlobalTypeAccessIndexer globalIndexer = GlobalTypeAccessIndexer.getInstance();
+//			globalIndexer.createIndexer(type);
+//			final TypeAccessIndexer typeAccessIndexer = globalIndexer.getIndexer(type);
+//			typeAccessIndexer.initIfNecessary(type, engine.getIndexer());
+//			typeAccessIndexer.getNodesOfNeighbors(Set.of(«searchFor»)).parallelStream()
+//			.map(type2 -> («expression.type.name») type2)
+//		'''
+		// The original filter is still appended by the caller, so the indexer only has to
+		// return a superset of the correct result (it does not know via which reference a
+		// neighbor is connected).
+		return '''
+			// Type access indexer
+			final EClass typeAccessType = indexer.getTypeByName("«expression.type.name»");
+			final GlobalTypeAccessIndexer globalTypeAccessIndexer = GlobalTypeAccessIndexer.getInstance();
+			globalTypeAccessIndexer.createIndexer(typeAccessType);
+			final TypeAccessIndexer typeAccessIndexer = globalTypeAccessIndexer.getIndexer(typeAccessType);
+			typeAccessIndexer.initIfNecessary(typeAccessType, indexer);
+			final Set<EObject> typeAccessKeys = new HashSet<>(Arrays.asList(«searchFor»));
+			// `element.ref == null` cannot be answered by the index -> fall back to all objects
+			final Set<EObject> typeAccessCandidates = typeAccessKeys.contains(null)
+				? indexer.getObjectsOfType(typeAccessType)
+				: typeAccessIndexer.getNodesOfNeighbors(typeAccessKeys);
+			typeAccessCandidates.parallelStream()
+			.map(type -> («expression.type.name») type)
+		'''
 	}
 
 	def String generateValueAccess(MappingReference expression, boolean requiresReturn) {

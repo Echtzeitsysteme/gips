@@ -5,13 +5,14 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EReference;
 
 /**
  * Class that holds the index for one specific node type.
@@ -94,7 +95,7 @@ public class TypeAccessIndexer {
 		for (final EObject neighbor : neighbors) {
 			// Skip candidate node
 			if (!neighbor.equals(candidateNeighbor)) {
-				query.removeAll(getNodesOfNeighborUnsafe(neighbor));
+				query.retainAll(getNodesOfNeighborUnsafe(neighbor));
 			}
 		}
 
@@ -119,17 +120,25 @@ public class TypeAccessIndexer {
 		// TODO: not sure if the field is actually required
 //		this.typeIndexer = typeIndexer;
 
-		final Collection<String> neighborNames = getTypeRefNodeNames(nodeType);
-
-		typeIndexer.getObjectsOfType(nodeType).stream() //
-//				.map(node -> (EObject) node) //
-				.forEach(node -> {
-					for (final String neighborName : neighborNames) {
-						final EStructuralFeature feature = nodeType.getEStructuralFeature(neighborName);
-						final EObject neighbor = (EObject) node.eGet(feature);
-						this.putNode(neighbor, node);
-					}
-				});
+//		final Collection<String> neighborNames = getTypeRefNodeNames(nodeType);
+//
+//		typeIndexer.getObjectsOfType(nodeType).stream() //
+////				.map(node -> (EObject) node) //
+//				.forEach(node -> {
+//					for (final String neighborName : neighborNames) {
+//						final EStructuralFeature feature = nodeType.getEStructuralFeature(neighborName);
+//						final EObject neighbor = (EObject) node.eGet(feature);
+//						this.putNode(neighbor, node);
+//					}
+//				});
+		final List<EReference> refs = nodeType.getEAllReferences().stream().filter(r -> !r.isMany()).toList();
+		typeIndexer.getObjectsOfType(nodeType).forEach(node -> {
+			for (final EReference ref : refs) {
+				if (node.eGet(ref) instanceof EObject neighbor) {
+					putNode(neighbor, node);
+				}
+			}
+		});
 
 		initialized = true;
 	}

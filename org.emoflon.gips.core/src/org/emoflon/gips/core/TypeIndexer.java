@@ -235,4 +235,9 @@ public class TypeIndexer {
 		return frontier;
 	}
 
+	public EClass getTypeByName(final String name) {
+		Objects.requireNonNull(name);
+		return typeByName.get(name);
+	}
+
 }

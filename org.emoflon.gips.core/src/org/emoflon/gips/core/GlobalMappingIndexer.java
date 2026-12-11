@@ -48,7 +48,7 @@ public class GlobalMappingIndexer {
 	 * `MappingIndexer` and, therefore, clear all lookup data structure.
 	 */
 	public void terminate() {
-		mapper2indexer.forEach((mapper, indexer) -> {
+		mapper2indexer.values().forEach(indexer -> {
 			indexer.terminate();
 		});
 		mapper2indexer.clear();
